@@ -748,7 +748,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun sortedItems(items: List<MediaFile>, folder: String): List<MediaFile> {
         val prefs = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
-        val choice = prefs.getString("folder_" + folder, selectedSort) ?: selectedSort
+        val libraryDefault = prefs.getString("library_sort", "Name – A to Z") ?: "Name – A to Z"
+        val choice = prefs.getString("folder_" + folder, libraryDefault) ?: libraryDefault
         selectedSort = choice
         val comparator = when (choice) {
             "Name – Z to A" -> compareByDescending<MediaFile> { it.name.lowercase(Locale.ROOT) }
@@ -800,7 +801,7 @@ class MainActivity : AppCompatActivity() {
         cancelSeekPreviewRequests()
         playerSeekBar = null
         val folder = originatingFolder
-        if (folder != null) showFolder(folder, originatingItems, originatingScrollY) else showHome()
+        if (folder != null) showFolder(folder, folderContents(folder), originatingScrollY) else showHome()
     }
 
     private fun navigateBackFromFolder(folder: String) {
@@ -1122,6 +1123,16 @@ class MainActivity : AppCompatActivity() {
         if (delayMs > 0L) mainHandler.postDelayed(request, delayMs) else request.run()
     }
 
+    private fun markCurrentVideoAsPlayed() {
+        val activeIndex = player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: currentIndex
+        val opened = queue.getOrNull(activeIndex) ?: return
+        getSharedPreferences("clean_player_new_videos", MODE_PRIVATE)
+            .edit().putBoolean("opened_" + Uri.encode(opened.uri.toString()) + "_" + opened.dateAdded, true).apply()
+        for (fileIndex in files.indices) {
+            if (files[fileIndex].uri == opened.uri) files[fileIndex] = files[fileIndex].copy(isNew = false)
+        }
+    }
+
     private fun playbackPositionKey(file: MediaFile): String =
         "position_${Uri.encode(file.uri.toString())}"
 
@@ -1161,18 +1172,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun playItems(items: List<MediaFile>, index: Int) {
         saveCurrentPlaybackPosition()
-        items.getOrNull(index)?.let { opened ->
-            getSharedPreferences("clean_player_new_videos", MODE_PRIVATE)
-                .edit().putBoolean("opened_" + Uri.encode(opened.uri.toString()) + "_" + opened.dateAdded, true).apply()
-            for (fileIndex in files.indices) {
-                if (files[fileIndex].uri == opened.uri) files[fileIndex] = files[fileIndex].copy(isNew = false)
-            }
-        }
         originatingFolder = currentFolder
         originatingScrollY = folderScrollView?.scrollY ?: 0
         saveCurrentFolderScrollPosition()
         val browseItems = currentFolder?.let { folderContents(it) } ?: files.toList()
-        originatingItems = browseItems.map { if (it.id == items.getOrNull(index)?.id) it.copy(isNew = false) else it }
+        originatingItems = browseItems.toList()
         mainHandler.removeCallbacks(playbackPositionSaveRunnable)
         queue.clear(); queue.addAll(items); currentIndex = index
         currentPlayerTitle = queue.getOrNull(index)?.name ?: "Now playing"
@@ -1189,6 +1193,7 @@ class MainActivity : AppCompatActivity() {
         exo.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 currentIndex = exo.currentMediaItemIndex
+                if (exo.isPlaying) markCurrentVideoAsPlayed()
                 currentPlayerTitle = queue.getOrNull(currentIndex)?.name ?: currentPlayerTitle
                 playerExpandedOptionsRow?.visibility = View.GONE
                 playerExpandButton?.rotation = 0f
@@ -1198,7 +1203,10 @@ class MainActivity : AppCompatActivity() {
                 applySavedAspectRatio()
                 updatePlayerTitle()
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { updatePlayerTitle() }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) markCurrentVideoAsPlayed()
+                updatePlayerTitle()
+            }
             override fun onTracksChanged(tracks: Tracks) {
                 if (SUBTITLE_FILE_ENABLED) selectExternalSubtitleTrack(exo)
             }
