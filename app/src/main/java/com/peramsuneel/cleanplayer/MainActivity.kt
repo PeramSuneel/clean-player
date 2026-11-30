@@ -1018,7 +1018,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestSeekPreviewFrame(positionMs: Long) {
-        val file = queue.getOrNull(player?.currentMediaItemIndex ?: currentIndex) ?: return
+        val activeIndex = player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: currentIndex
+        val file = queue.getOrNull(activeIndex) ?: return
         val requestId = framePreviewRequest.incrementAndGet()
         try {
             framePreviewExecutor.execute {
