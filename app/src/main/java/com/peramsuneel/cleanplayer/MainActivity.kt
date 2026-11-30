@@ -768,8 +768,10 @@ class MainActivity : AppCompatActivity() {
     private fun showSortMenu(folder: String, items: List<MediaFile>) {
         val prefs = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
         val key = if (folder == "__library__") "library_sort" else "folder_" + folder
-        val savedCurrent = prefs.getString(key, selectedSort) ?: selectedSort
-        val current = savedCurrent.takeIf { it in sortOptions } ?: "Name – A to Z"
+        val libraryDefault = prefs.getString("library_sort", "Name – A to Z")
+            ?.takeIf { it in sortOptions } ?: "Name – A to Z"
+        val savedCurrent = prefs.getString(key, libraryDefault) ?: libraryDefault
+        val current = savedCurrent.takeIf { it in sortOptions } ?: libraryDefault
         val popup = PopupMenu(this, root.getChildAt(0))
         sortOptions.forEachIndexed { index, option ->
             popup.menu.add(0, index, index, (if (option == current) "✓ " else "") + option)
