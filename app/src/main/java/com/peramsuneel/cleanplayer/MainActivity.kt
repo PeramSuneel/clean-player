@@ -1450,6 +1450,8 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val exo = player
                     if (interacting) {
+                        framePreviewRequest.incrementAndGet()
+                        playerSeekBar?.setPreviewFrame(null)
                         controlsHideRunnable?.let { mainHandler.removeCallbacks(it) }
                         seekWasPlaying = exo?.playWhenReady == true
                         exo?.pause()
@@ -1679,6 +1681,8 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val exo = player
                     if (interacting) {
+                        framePreviewRequest.incrementAndGet()
+                        playerSeekBar?.setPreviewFrame(null)
                         controlsHideRunnable?.let { mainHandler.removeCallbacks(it) }
                         seekWasPlaying = exo?.playWhenReady == true
                         exo?.pause()
