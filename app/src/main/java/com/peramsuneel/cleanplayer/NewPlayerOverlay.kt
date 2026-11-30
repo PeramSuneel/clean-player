@@ -212,11 +212,11 @@ internal class NewPlayerOverlay(
                 intArrayOf(0x00000000, 0x88000000.toInt())
             )
         }
-        bottom.addView(bottomShade, ConstraintLayout.LayoutParams(0, dp(116)))
+        bottom.addView(bottomShade, ConstraintLayout.LayoutParams(0, dp(184)))
         seekView.id = View.generateViewId()
         seekView.background = null
         seekView.elevation = 0f
-        bottom.addView(seekView, ConstraintLayout.LayoutParams(0, dp(32)))
+        bottom.addView(seekView, ConstraintLayout.LayoutParams(0, dp(100)))
 
         val lock = iconButton(R.drawable.pl_ic_lock_open, "Lock controls").apply {
             id = View.generateViewId()
