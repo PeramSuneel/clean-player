@@ -102,7 +102,11 @@ internal const val PLAYER_ICON_ROW_LAYOUT_ENABLED = true
 internal const val PLAYER_COMPACT_BOTTOM_ENABLED = true
 internal const val PLAYER_PERCENT_ALIGNMENT_ENABLED = true
 
-private data class MediaFile(val id: Long, val name: String, val uri: Uri, val folder: String, val duration: Long)
+private data class MediaFile(
+    val id: Long, val name: String, val uri: Uri, val folder: String, val duration: Long,
+    val dateAdded: Long = 0L, val dateModified: Long = 0L, val sizeBytes: Long = 0L,
+    val isNew: Boolean = false
+)
 
 private class PlayerSeekBar(
     context: Context,
@@ -247,6 +251,16 @@ class MainActivity : AppCompatActivity() {
     private var text = 0xFFFFFFFF.toInt()
     private var muted = 0xFF888888.toInt()
     private var currentFolder: String? = null
+    private var originatingFolder: String? = null
+    private var originatingItems: List<MediaFile> = emptyList()
+    private val sortOptions = listOf(
+        "Name – A to Z", "Name – Z to A",
+        "Date Added – Newest First", "Date Added – Oldest First",
+        "Date Modified – Newest First", "Date Modified – Oldest First",
+        "Duration – Shortest First", "Duration – Longest First",
+        "File Size – Smallest First", "File Size – Largest First"
+    )
+    private var selectedSort = "Name – A to Z"
 
     private fun applyPalette() {
         if (!PLAYER_PALETTE_ENABLED) return
@@ -397,8 +411,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         cancelLongPress2x()
-        player?.pause()
-        saveCurrentPlaybackPosition()
+        player?.pause()        saveCurrentPlaybackPosition()
         super.onPause()
     }
 
@@ -459,14 +472,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun query(collection: Uri) {
-        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.RELATIVE_PATH)
-        val sort = MediaStore.MediaColumns.DISPLAY_NAME + " COLLATE NOCASE ASC"
+        val projection = arrayOf(
+            MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+            MediaStore.MediaColumns.DURATION, MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.SIZE
+        )
+        val newPrefs = getSharedPreferences("clean_player_new_videos", MODE_PRIVATE)
+        val baselineKey = "baseline_epoch_seconds"
+        val baseline = newPrefs.getLong(baselineKey, 0L)
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        if (baseline == 0L) newPrefs.edit().putLong(baselineKey, nowSeconds).apply()
         try {
             contentResolver.query(collection, projection, null, null, sort)?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val durCol = c.getColumnIndex(MediaStore.MediaColumns.DURATION)
                 val pathCol = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH)
+                val addedCol = c.getColumnIndex(MediaStore.MediaColumns.DATE_ADDED)
+                val modifiedCol = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+                val sizeCol = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
                 while (c.moveToNext()) {
                     val id = c.getLong(idCol)
                     val name = c.getString(nameCol) ?: "Media"
@@ -480,7 +505,20 @@ class MainActivity : AppCompatActivity() {
                     // a separate Audio folder in this video-only library.
                     val displayFolder = folder
                     val uri = ContentUris.withAppendedId(collection, id)
-                    files.add(MediaFile(id, name, uri, displayFolder, if (durCol >= 0) c.getLong(durCol) else 0L))
+                    val dateAdded = if (addedCol >= 0) c.getLong(addedCol) else 0L
+                    val dateModified = if (modifiedCol >= 0) c.getLong(modifiedCol) else 0L
+                    val sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
+                    val newKey = "new_" + id
+                    val wasSeen = newPrefs.contains(newKey)
+                    val isNewVideo = baseline > 0L && dateAdded > baseline && !wasSeen
+                    if (!wasSeen) newPrefs.edit().putBoolean(newKey, true).apply()
+                    val openedKey = "opened_" + id
+                    val stillNew = isNewVideo && !newPrefs.getBoolean(openedKey, false)
+                    files.add(MediaFile(
+                        id, name, uri, displayFolder,
+                        if (durCol >= 0) c.getLong(durCol) else 0L,
+                        dateAdded, dateModified, sizeBytes, stillNew
+                    ))
                 }
             }
         } catch (_: Exception) { }
@@ -626,8 +664,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun sortedItems(items: List<MediaFile>, folder: String): List<MediaFile> {
+        val prefs = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
+        val choice = prefs.getString("folder_" + folder, selectedSort) ?: selectedSort
+        selectedSort = choice
+        val comparator = when (choice) {
+            "Name – Z to A" -> compareByDescending<MediaFile> { it.name.lowercase(Locale.ROOT) }
+            "Date Added – Newest First" -> compareByDescending<MediaFile> { it.dateAdded }
+            "Date Added – Oldest First" -> compareBy<MediaFile> { it.dateAdded }
+            "Date Modified – Newest First" -> compareByDescending<MediaFile> { it.dateModified }
+            "Date Modified – Oldest First" -> compareBy<MediaFile> { it.dateModified }
+            "Duration – Shortest First" -> compareBy<MediaFile> { it.duration }
+            "Duration – Longest First" -> compareByDescending<MediaFile> { it.duration }
+            "File Size – Smallest First" -> compareBy<MediaFile> { it.sizeBytes }
+            "File Size – Largest First" -> compareByDescending<MediaFile> { it.sizeBytes }
+            else -> compareBy<MediaFile> { it.name.lowercase(Locale.ROOT) }
+        }
+        return items.sortedWith(comparator.thenBy { it.id })
+    }
+
+    private fun showSortMenu(folder: String, items: List<MediaFile>) {
+        val prefs = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
+        val key = "folder_" + folder
+        val current = prefs.getString(key, selectedSort) ?: selectedSort
+        val popup = PopupMenu(this, root.getChildAt(0))
+        sortOptions.forEachIndexed { index, option ->
+            popup.menu.add(0, index, index, (if (option == current) "✓ " else "") + option)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            val choice = sortOptions.getOrNull(item.itemId) ?: return@setOnMenuItemClickListener false
+            selectedSort = choice
+            prefs.edit().putString(key, choice).apply()
+            showFolder(folder, sortedItems(items, folder))
+            true
+        }
+        popup.show()
+    }
+
     private fun showFolder(folder: String, items: List<MediaFile>) {
         currentFolder = folder
+        val sortedFolderItems = sortedItems(items, folder)
         root.removeAllViews()
         root.setBackgroundColor(bg)
         applyScreenInsets(root)
@@ -662,7 +738,11 @@ class MainActivity : AppCompatActivity() {
             setTextColor(this@MainActivity.text)
         }
         viewButton.contentDescription = "Switch folder grid or list view"
-        head.addView(viewButton, LinearLayout.LayoutParams(dp(60), dp(42)))
+        head.addView(viewButton, LinearLayout.LayoutParams(dp(60), dp(42)).apply { marginEnd = dp(6) })
+        val sortButton = button("Sort", false)
+        sortButton.contentDescription = "Sort videos"
+        head.addView(sortButton, LinearLayout.LayoutParams(dp(58), dp(42)))
+        sortButton.setOnClickListener { showSortMenu(folder, sortedFolderItems) }
         viewButton.setOnClickListener {
             isGrid = !isGrid
             getSharedPreferences("clean_player_preferences", MODE_PRIVATE)
@@ -686,7 +766,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
         } else if (isGrid) {
             val grid = GridLayout(this).apply { columnCount = 2; useDefaultMargins = false }
-            items.forEachIndexed { index, file ->
+            sortedFolderItems.forEachIndexed { index, file ->
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(9), dp(9), dp(9), dp(11))
@@ -700,6 +780,10 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     card.addView(mediaTypePlaceholder(), LinearLayout.LayoutParams(-1, dp(124)))
                 }
+                if (file.isNew) card.addView(label("NEW", 10, 0xFF111111.toInt(), true).apply {
+                    setPadding(dp(7), dp(3), dp(7), dp(3))
+                    background = GradientDrawable().apply { setColor(0xFFFFD54F.toInt()); cornerRadius = dp(8).toFloat() }
+                }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
                 card.addView(label(file.name, 14, text, true).apply {
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -709,7 +793,7 @@ class MainActivity : AppCompatActivity() {
                     setPadding(dp(8), dp(4), dp(8), dp(4))
                     background = LiquidGlass.button(this@MainActivity, false)
                 }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(5) })
-                card.setOnClickListener { playItems(items, index) }
+                card.setOnClickListener { playItems(sortedFolderItems, index) }
                 val params = GridLayout.LayoutParams().apply {
                     width = 0
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
@@ -719,7 +803,7 @@ class MainActivity : AppCompatActivity() {
             }
             content.addView(grid)
         } else {
-            items.forEachIndexed { index, file ->
+            sortedFolderItems.forEachIndexed { index, file ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -736,6 +820,10 @@ class MainActivity : AppCompatActivity() {
                         LinearLayout.LayoutParams(dp(104), dp(68)))
                 }
                 val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                if (file.isNew) details.addView(label("NEW", 10, 0xFF111111.toInt(), true).apply {
+                    setPadding(dp(7), dp(3), dp(7), dp(3))
+                    background = GradientDrawable().apply { setColor(0xFFFFD54F.toInt()); cornerRadius = dp(8).toFloat() }
+                }, LinearLayout.LayoutParams(-2, -2))
                 details.addView(label(file.name, 15, text, true).apply {
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -746,7 +834,7 @@ class MainActivity : AppCompatActivity() {
                 }, LinearLayout.LayoutParams(-2, -2))
                 row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
                 content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
-                row.setOnClickListener { playItems(items, index) }
+                row.setOnClickListener { playItems(sortedFolderItems, index) }
             }
         }
     }
@@ -797,8 +885,7 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < 29) return null
         return try {
             val bitmap: Bitmap = contentResolver.loadThumbnail(file.uri, Size(dp(220), dp(140)), null)
-            ImageView(this).apply {
-                setImageBitmap(bitmap)
+            ImageView(this).apply {                setImageBitmap(bitmap)
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = LiquidGlass.thumbnail(this@MainActivity, 16)
                 clipToOutline = true
@@ -846,6 +933,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun playItems(items: List<MediaFile>, index: Int) {
         saveCurrentPlaybackPosition()
+        items.getOrNull(index)?.let { opened ->
+            getSharedPreferences("clean_player_new_videos", MODE_PRIVATE)
+                .edit().putBoolean("opened_" + opened.id, true).apply()
+        }
+        originatingFolder = currentFolder
+        originatingItems = items.toList()
         mainHandler.removeCallbacks(playbackPositionSaveRunnable)
         queue.clear(); queue.addAll(items); currentIndex = index
         currentPlayerTitle = queue.getOrNull(index)?.name ?: "Now playing"
@@ -1197,8 +1290,7 @@ class MainActivity : AppCompatActivity() {
             contentDescription = "Rotate screen"
             setOnClickListener {
                 try {
-                    toggleManualPlayerOrientation()
-                    showPlayerControls()
+                    toggleManualPlayerOrientation()                    showPlayerControls()
                     scheduleControlsHide()
                 } catch (_: Exception) { }
             }
@@ -1597,8 +1689,7 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) { }
             },
             onSpeed = { showPlaybackSpeedMenu(it); showPlayerControls() },
-            onFlip = {
-                try {
+            onFlip = {                try {
                     playerVideoFlipped = !playerVideoFlipped
                     videoTransformView?.scaleX = if (playerVideoFlipped) -1f else 1f
                     showPlayerControls(); scheduleControlsHide()
@@ -1997,8 +2088,7 @@ class MainActivity : AppCompatActivity() {
     private fun showVideoZoomLabel() {
         try {
             val view = zoomLabel ?: return
-            zoomLabelHideRunnable?.let { mainHandler.removeCallbacks(it) }
-            view.text = "${(videoZoomScale * 100f).toInt()}%"
+            zoomLabelHideRunnable?.let { mainHandler.removeCallbacks(it) }            view.text = "${(videoZoomScale * 100f).toInt()}%"
             view.visibility = View.VISIBLE
             view.alpha = 1f
         } catch (_: Exception) { }
@@ -2397,7 +2487,6 @@ class MainActivity : AppCompatActivity() {
             longPress2xIndicator?.visibility = View.GONE
         }
     }
-
     private fun applyScreenInsets(view: View) {
         ViewCompat.setOnApplyWindowInsetsListener(view) { target, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
@@ -2795,6 +2884,11 @@ class MainActivity : AppCompatActivity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (showingPlayer && playerControlsLocked) { Toast.makeText(this, "Locked", Toast.LENGTH_SHORT).show() }
-        else if (showingPlayer) { player?.pause(); showHome() } else if (currentFolder != null) { showHome() } else super.onBackPressed()
+        else if (showingPlayer) {
+            player?.pause()
+            val folder = originatingFolder
+            val items = originatingItems
+            if (folder != null) showFolder(folder, sortedItems(items, folder)) else showHome()
+        } else if (currentFolder != null) { showHome() } else super.onBackPressed()
     }
 }
