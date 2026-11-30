@@ -2386,7 +2386,7 @@ class MainActivity : AppCompatActivity() {
     private fun isOriginalAspectRatioSelected(): Boolean = try {
         val uri = queue.getOrNull(currentIndex)?.uri ?: player?.currentMediaItem?.localConfiguration?.uri
         val key = uri?.toString() ?: "default"
-        getSharedPreferences("clean_player_aspect_ratio", MODE_PRIVATE).getString(key, "Fit") == "Original"
+        getSharedPreferences("clean_player_aspect_ratio", MODE_PRIVATE).getString(key, "Original") == "Original"
     } catch (_: Exception) { false }
 
     private fun applyOriginalPixelScale() {
@@ -2416,7 +2416,7 @@ class MainActivity : AppCompatActivity() {
         try {
             val uri = queue.getOrNull(currentIndex)?.uri ?: player?.currentMediaItem?.localConfiguration?.uri
             val key = uri?.toString() ?: "default"
-            val selected = getSharedPreferences("clean_player_aspect_ratio", MODE_PRIVATE).getString(key, "Fit") ?: "Fit"
+            val selected = getSharedPreferences("clean_player_aspect_ratio", MODE_PRIVATE).getString(key, "Original") ?: "Original"
             applyAspectRatioSelection(selected)
         } catch (_: Exception) { }
     }
@@ -2426,7 +2426,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("clean_player_aspect_ratio", MODE_PRIVATE)
         val uri = queue.getOrNull(currentIndex)?.uri ?: player?.currentMediaItem?.localConfiguration?.uri
         val key = uri?.toString() ?: "default"
-        val current = prefs.getString(key, "Fit") ?: "Fit"
+        val current = prefs.getString(key, "Original") ?: "Original"
         val rows = choices.map { choice ->
             "${if (choice == current) "✓ " else ""}$choice" to {
                 try {
