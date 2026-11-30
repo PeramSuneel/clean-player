@@ -763,6 +763,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun returnToOriginatingFolder() {
         player?.pause()
+        framePreviewRequest.incrementAndGet()
+        framePreviewFuture?.cancel(true)
+        playerSeekBar?.setPreviewFrame(null)
+        playerSeekBar = null
         val folder = originatingFolder
         if (folder != null) showFolder(folder, originatingItems, originatingScrollY) else showHome()
     }
