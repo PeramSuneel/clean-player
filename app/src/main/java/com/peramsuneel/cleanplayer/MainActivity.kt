@@ -327,6 +327,7 @@ class MainActivity : AppCompatActivity() {
     private val framePreviewExecutor = Executors.newSingleThreadExecutor()
     private val framePreviewRequest = AtomicLong(0L)
     private var framePreviewFuture: Future<*>? = null
+    private var framePreviewThrottleRunnable: Runnable? = null
     private val playbackPositionSaveRunnable = object : Runnable {
         override fun run() {
             if (showingPlayer) {
@@ -764,9 +765,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun returnToOriginatingFolder() {
         player?.pause()
-        framePreviewRequest.incrementAndGet()
-        framePreviewFuture?.cancel(true)
-        playerSeekBar?.setPreviewFrame(null)
+        cancelSeekPreviewRequests()
         playerSeekBar = null
         val folder = originatingFolder
         if (folder != null) showFolder(folder, originatingItems, originatingScrollY) else showHome()
@@ -1035,35 +1034,55 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) { null }
     }
 
+    private fun cancelSeekPreviewRequests(clearBitmap: Boolean = true) {
+        framePreviewRequest.incrementAndGet()
+        framePreviewFuture?.cancel(true)
+        framePreviewFuture = null
+        framePreviewThrottleRunnable?.let { mainHandler.removeCallbacks(it) }
+        framePreviewThrottleRunnable = null
+        if (clearBitmap) playerSeekBar?.setPreviewFrame(null)
+    }
+
     private fun requestSeekPreviewFrame(positionMs: Long) {
         val requestId = framePreviewRequest.incrementAndGet()
         framePreviewFuture?.cancel(true)
+        framePreviewThrottleRunnable?.let { mainHandler.removeCallbacks(it) }
+
         val now = SystemClock.elapsedRealtime()
-        if (lastLiveSeekAt != 0L && now - lastLiveSeekAt < 200L) return
-        lastLiveSeekAt = now
-        val activeIndex = player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: currentIndex
-        val file = queue.getOrNull(activeIndex) ?: return
-        try {
-            framePreviewFuture = framePreviewExecutor.submit {
-                val retriever = MediaMetadataRetriever()
-                var frame: Bitmap? = null
-                try {
-                    retriever.setDataSource(this@MainActivity, file.uri)
-                    frame = retriever.getFrameAtTime(positionMs.coerceAtLeast(0L) * 1_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                } catch (_: Exception) {
-                    // Frame extraction is best-effort; playback and seeking remain available.
-                } finally {
-                    try { retriever.release() } catch (_: Exception) { }
-                }
-                val result = frame
-                if (requestId == framePreviewRequest.get() && result != null) {
-                    mainHandler.post {
-                        if (requestId == framePreviewRequest.get() && showingPlayer) playerSeekBar?.setPreviewFrame(result)
-                        else if (!result.isRecycled) result.recycle()
+        val delayMs = if (lastLiveSeekAt == 0L) 0L else (200L - (now - lastLiveSeekAt)).coerceAtLeast(0L)
+        val request = Runnable {
+            framePreviewThrottleRunnable = null
+            if (requestId != framePreviewRequest.get()) return@Runnable
+            lastLiveSeekAt = SystemClock.elapsedRealtime()
+            val activeIndex = player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: currentIndex
+            val file = queue.getOrNull(activeIndex) ?: return@Runnable
+            try {
+                framePreviewFuture = framePreviewExecutor.submit {
+                    val retriever = MediaMetadataRetriever()
+                    var frame: Bitmap? = null
+                    try {
+                        retriever.setDataSource(this@MainActivity, file.uri)
+                        frame = retriever.getFrameAtTime(
+                            positionMs.coerceAtLeast(0L) * 1_000L,
+                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                        )
+                    } catch (_: Exception) {
+                        // Frame extraction is best-effort; playback and seeking remain available.
+                    } finally {
+                        try { retriever.release() } catch (_: Exception) { }
                     }
-                } else if (result != null && !result.isRecycled) result.recycle()
-            }
-        } catch (_: Exception) { }
+                    val result = frame
+                    if (requestId == framePreviewRequest.get() && result != null) {
+                        mainHandler.post {
+                            if (requestId == framePreviewRequest.get() && showingPlayer) playerSeekBar?.setPreviewFrame(result)
+                            else if (!result.isRecycled) result.recycle()
+                        }
+                    } else if (result != null && !result.isRecycled) result.recycle()
+                }
+            } catch (_: Exception) { }
+        }
+        framePreviewThrottleRunnable = request
+        if (delayMs > 0L) mainHandler.postDelayed(request, delayMs) else request.run()
     }
 
     private fun playbackPositionKey(file: MediaFile): String =
@@ -1561,9 +1580,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val exo = player
                     if (interacting) {
-                        framePreviewRequest.incrementAndGet()
-                        framePreviewFuture?.cancel(true)
-                        playerSeekBar?.setPreviewFrame(null)
+                        cancelSeekPreviewRequests()
                         controlsHideRunnable?.let { mainHandler.removeCallbacks(it) }
                         seekWasPlaying = exo?.playWhenReady == true
                         exo?.pause()
@@ -3073,9 +3090,7 @@ class MainActivity : AppCompatActivity() {
         seekFeedbackHideRunnable = null
         playerSeekIndicator?.animate()?.cancel()
         stopSeekBarUpdates()
-        framePreviewRequest.incrementAndGet()
-        framePreviewFuture?.cancel(true)
-        playerSeekBar?.setPreviewFrame(null)
+        cancelSeekPreviewRequests()
         framePreviewExecutor.shutdownNow()
         player?.release(); player = null
         super.onDestroy()
