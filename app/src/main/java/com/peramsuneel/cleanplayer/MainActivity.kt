@@ -192,25 +192,24 @@ private class PlayerSeekBar(
         if (dragging) {
             val bitmap = previewBitmap?.takeUnless { it.isRecycled }
             if (bitmap != null) {
-                val previewWidth = 112f * density
-                val previewHeight = 63f * density
+                val maxPreviewWidth = 112f * density
+                val maxPreviewHeight = 63f * density
+                val sourceRatio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
+                val previewWidth: Float
+                val previewHeight: Float
+                if (sourceRatio >= maxPreviewWidth / maxPreviewHeight) {
+                    previewWidth = maxPreviewWidth
+                    previewHeight = maxPreviewWidth / sourceRatio
+                } else {
+                    previewHeight = maxPreviewHeight
+                    previewWidth = maxPreviewHeight * sourceRatio
+                }
                 val markerX = positionFor(targetMs)
                 val previewLeft = (markerX - previewWidth / 2f).coerceIn(4f * density, (width - previewWidth - 4f * density).coerceAtLeast(4f * density))
                 val previewTop = 2f * density
                 val destination = RectF(previewLeft, previewTop, previewLeft + previewWidth, previewTop + previewHeight)
                 canvas.drawRoundRect(destination, 7f * density, 7f * density, previewBackgroundPaint)
                 val source = Rect(0, 0, bitmap.width, bitmap.height)
-                val sourceRatio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
-                val targetRatio = previewWidth / previewHeight
-                if (sourceRatio > targetRatio) {
-                    val cropWidth = (bitmap.height * targetRatio).toInt().coerceAtLeast(1)
-                    val inset = (bitmap.width - cropWidth) / 2
-                    source.set(inset, 0, inset + cropWidth, bitmap.height)
-                } else if (sourceRatio < targetRatio) {
-                    val cropHeight = (bitmap.width / targetRatio).toInt().coerceAtLeast(1)
-                    val inset = (bitmap.height - cropHeight) / 2
-                    source.set(0, inset, bitmap.width, inset + cropHeight)
-                }
                 canvas.drawBitmap(bitmap, source, destination, previewPaint)
                 canvas.drawRoundRect(destination, 7f * density, 7f * density, previewBorderPaint)
             }
