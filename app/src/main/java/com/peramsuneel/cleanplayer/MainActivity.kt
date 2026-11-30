@@ -410,7 +410,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         cancelLongPress2x()
-        player?.pause()        saveCurrentPlaybackPosition()
+        player?.pause()
+        saveCurrentPlaybackPosition()
         super.onPause()
     }
 
@@ -483,7 +484,7 @@ class MainActivity : AppCompatActivity() {
         val nowSeconds = System.currentTimeMillis() / 1000L
         if (baseline == 0L) newPrefs.edit().putLong(baselineKey, nowSeconds).apply()
         try {
-            contentResolver.query(collection, projection, null, null, sort)?.use { c ->
+            contentResolver.query(collection, projection, null, null, null)?.use { c ->
                 val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val durCol = c.getColumnIndex(MediaStore.MediaColumns.DURATION)
@@ -1287,7 +1288,8 @@ class MainActivity : AppCompatActivity() {
             contentDescription = "Rotate screen"
             setOnClickListener {
                 try {
-                    toggleManualPlayerOrientation()                    showPlayerControls()
+                    toggleManualPlayerOrientation()
+                    showPlayerControls()
                     scheduleControlsHide()
                 } catch (_: Exception) { }
             }
@@ -2083,7 +2085,8 @@ class MainActivity : AppCompatActivity() {
     private fun showVideoZoomLabel() {
         try {
             val view = zoomLabel ?: return
-            zoomLabelHideRunnable?.let { mainHandler.removeCallbacks(it) }            view.text = "${(videoZoomScale * 100f).toInt()}%"
+            zoomLabelHideRunnable?.let { mainHandler.removeCallbacks(it) }
+            view.text = "${(videoZoomScale * 100f).toInt()}%"
             view.visibility = View.VISIBLE
             view.alpha = 1f
         } catch (_: Exception) { }
@@ -2791,7 +2794,8 @@ class MainActivity : AppCompatActivity() {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         setPadding(dp(10), dp(10), dp(10), dp(10))
         background = LiquidGlass.playerIconButton(this@MainActivity)
-        minimumHeight = 0        minimumWidth = 0
+        minimumHeight = 0
+        minimumWidth = 0
         elevation = 0f
         stateListAnimator = null
     }
