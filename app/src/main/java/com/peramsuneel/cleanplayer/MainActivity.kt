@@ -1378,7 +1378,7 @@ class MainActivity : AppCompatActivity() {
         }
         val close = playerOverlayButton(R.drawable.ic_player_back)
         toolbar.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
-        close.setOnClickListener { player?.pause(); showHome() }
+        close.setOnClickListener { returnToOriginatingFolder() }
         val now = label(currentPlayerTitle, 15, text, true).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
