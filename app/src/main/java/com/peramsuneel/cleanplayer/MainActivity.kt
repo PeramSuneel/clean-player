@@ -21,7 +21,6 @@ import android.view.LayoutInflater
 import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
-import android.media.MediaMetadataRetriever
 import android.view.WindowManager
 import android.view.View
 import android.view.ViewGroup
@@ -62,9 +61,6 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.util.Locale
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 private const val HOME_BRAND_LOGO_ENABLED = true
@@ -153,18 +149,7 @@ private class PlayerSeekBar(
     private var targetMs = 0L
     private val leftInset get() = leftInsetRatio?.let { width * it } ?: 58f * density
     private val rightInset get() = rightInsetRatio?.let { width * it } ?: 58f * density
-    private val trackY get() = height - 18f * density
-    private var previewBitmap: Bitmap? = null
-    private val previewPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-    private val previewBackgroundPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
-    private val previewBorderPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt(); style = android.graphics.Paint.Style.STROKE; strokeWidth = density }
-
-    fun setPreviewFrame(bitmap: Bitmap?) {
-        val previous = previewBitmap
-        previewBitmap = bitmap
-        if (previous !== bitmap && previous?.isRecycled == false) previous.recycle()
-        invalidate()
-    }
+    private val trackY get() = height / 2f
     private fun trackWidth() = (width - leftInset - rightInset).coerceAtLeast(1f)
     private fun fraction(value: Long) = (value.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     private fun positionFor(value: Long) = leftInset + trackWidth() * fraction(value)
@@ -189,31 +174,6 @@ private class PlayerSeekBar(
         val left = leftInset
         val right = width - rightInset
         val y = trackY
-        if (dragging) {
-            val bitmap = previewBitmap?.takeUnless { it.isRecycled }
-            if (bitmap != null) {
-                val maxPreviewWidth = 112f * density
-                val maxPreviewHeight = 63f * density
-                val sourceRatio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat()
-                val previewWidth: Float
-                val previewHeight: Float
-                if (sourceRatio >= maxPreviewWidth / maxPreviewHeight) {
-                    previewWidth = maxPreviewWidth
-                    previewHeight = maxPreviewWidth / sourceRatio
-                } else {
-                    previewHeight = maxPreviewHeight
-                    previewWidth = maxPreviewHeight * sourceRatio
-                }
-                val markerX = positionFor(targetMs)
-                val previewLeft = (markerX - previewWidth / 2f).coerceIn(4f * density, (width - previewWidth - 4f * density).coerceAtLeast(4f * density))
-                val previewTop = 2f * density
-                val destination = RectF(previewLeft, previewTop, previewLeft + previewWidth, previewTop + previewHeight)
-                canvas.drawRoundRect(destination, 7f * density, 7f * density, previewBackgroundPaint)
-                val source = Rect(0, 0, bitmap.width, bitmap.height)
-                canvas.drawBitmap(bitmap, source, destination, previewPaint)
-                canvas.drawRoundRect(destination, 7f * density, 7f * density, previewBorderPaint)
-            }
-        }
         textPaint.textAlign = android.graphics.Paint.Align.LEFT
         canvas.drawText(formatTime(if (dragging) targetMs else positionMs), 0f, y + 4f * density, textPaint)
         textPaint.textAlign = android.graphics.Paint.Align.RIGHT
@@ -236,7 +196,6 @@ private class PlayerSeekBar(
                 .coerceAtMost(durationMs)
         invalidate()
         if (LIVE_SCRUBBING_ENABLED && dragging) {
-            setPreviewFrame(null)
             try { onLiveSeek(targetMs) } catch (_: Exception) { }
         }
     }
@@ -322,10 +281,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var root: LinearLayout
     private lateinit var search: EditText
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val framePreviewExecutor = Executors.newSingleThreadExecutor()
-    private val framePreviewRequest = AtomicLong(0L)
-    private var framePreviewFuture: Future<*>? = null
-    private var framePreviewThrottleRunnable: Runnable? = null
     private val playbackPositionSaveRunnable = object : Runnable {
         override fun run() {
             if (showingPlayer) {
@@ -804,7 +759,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun returnToOriginatingFolder() {
         player?.pause()
-        cancelSeekPreviewRequests()
         playerSeekBar = null
         val folder = originatingFolder
         if (folder != null) showFolder(folder, folderContents(folder), originatingScrollY) else showHome()
@@ -1076,57 +1030,6 @@ class MainActivity : AppCompatActivity() {
                 contentDescription = "Media thumbnail for ${file.name}"
             }
         } catch (_: Exception) { null }
-    }
-
-    private fun cancelSeekPreviewRequests(clearBitmap: Boolean = true) {
-        framePreviewRequest.incrementAndGet()
-        framePreviewFuture?.cancel(true)
-        framePreviewFuture = null
-        framePreviewThrottleRunnable?.let { mainHandler.removeCallbacks(it) }
-        framePreviewThrottleRunnable = null
-        if (clearBitmap) playerSeekBar?.setPreviewFrame(null)
-    }
-
-    private fun requestSeekPreviewFrame(positionMs: Long) {
-        val requestId = framePreviewRequest.incrementAndGet()
-        framePreviewFuture?.cancel(true)
-        framePreviewThrottleRunnable?.let { mainHandler.removeCallbacks(it) }
-
-        val now = SystemClock.elapsedRealtime()
-        val delayMs = if (lastLiveSeekAt == 0L) 0L else (200L - (now - lastLiveSeekAt)).coerceAtLeast(0L)
-        val request = Runnable {
-            framePreviewThrottleRunnable = null
-            if (requestId != framePreviewRequest.get()) return@Runnable
-            lastLiveSeekAt = SystemClock.elapsedRealtime()
-            val activeIndex = player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: currentIndex
-            val file = queue.getOrNull(activeIndex) ?: return@Runnable
-            try {
-                framePreviewFuture = framePreviewExecutor.submit {
-                    val retriever = MediaMetadataRetriever()
-                    var frame: Bitmap? = null
-                    try {
-                        retriever.setDataSource(this@MainActivity, file.uri)
-                        frame = retriever.getFrameAtTime(
-                            positionMs.coerceAtLeast(0L) * 1_000L,
-                            MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                        )
-                    } catch (_: Exception) {
-                        // Frame extraction is best-effort; playback and seeking remain available.
-                    } finally {
-                        try { retriever.release() } catch (_: Exception) { }
-                    }
-                    val result = frame
-                    if (requestId == framePreviewRequest.get() && result != null) {
-                        mainHandler.post {
-                            if (requestId == framePreviewRequest.get() && showingPlayer) playerSeekBar?.setPreviewFrame(result)
-                            else if (!result.isRecycled) result.recycle()
-                        }
-                    } else if (result != null && !result.isRecycled) result.recycle()
-                }
-            } catch (_: Exception) { }
-        }
-        framePreviewThrottleRunnable = request
-        if (delayMs > 0L) mainHandler.postDelayed(request, delayMs) else request.run()
     }
 
     private fun markCurrentVideoAsPlayed() {
@@ -1631,14 +1534,12 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val exo = player
                     if (interacting) {
-                        cancelSeekPreviewRequests()
                         controlsHideRunnable?.let { mainHandler.removeCallbacks(it) }
                         seekWasPlaying = exo?.playWhenReady == true
                         exo?.pause()
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                         showPlayerControls()
                     } else {
-                        cancelSeekPreviewRequests()
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.EXACT)
                         if (seekWasPlaying) exo?.play()
                         seekWasPlaying = false
@@ -1651,7 +1552,12 @@ class MainActivity : AppCompatActivity() {
                     val exo = player ?: return@PlayerSeekBar
                     val uri = exo.currentMediaItem?.localConfiguration?.uri
                     val online = uri?.scheme.equals("http", true) || uri?.scheme.equals("https", true)
-                    if (!online) requestSeekPreviewFrame(target)
+                    val now = SystemClock.elapsedRealtime()
+                    if (!online && now - lastLiveSeekAt >= 200L) {
+                        lastLiveSeekAt = now
+                        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                        exo.seekTo(target)
+                    }
                 } catch (_: Exception) { }
             }
         )
@@ -1858,15 +1764,12 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val exo = player
                     if (interacting) {
-                        framePreviewRequest.incrementAndGet()
-                        playerSeekBar?.setPreviewFrame(null)
                         controlsHideRunnable?.let { mainHandler.removeCallbacks(it) }
                         seekWasPlaying = exo?.playWhenReady == true
                         exo?.pause()
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                         showPlayerControls()
                     } else {
-                        cancelSeekPreviewRequests()
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.EXACT)
                         if (seekWasPlaying) exo?.play()
                         seekWasPlaying = false
@@ -1879,7 +1782,12 @@ class MainActivity : AppCompatActivity() {
                     val exo = player ?: return@PlayerSeekBar
                     val uri = exo.currentMediaItem?.localConfiguration?.uri
                     val online = uri?.scheme.equals("http", true) || uri?.scheme.equals("https", true)
-                    if (!online) requestSeekPreviewFrame(target)
+                    val now = SystemClock.elapsedRealtime()
+                    if (!online && now - lastLiveSeekAt >= 200L) {
+                        lastLiveSeekAt = now
+                        exo.setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                        exo.seekTo(target)
+                    }
                 } catch (_: Exception) { }
             },
             leftInsetRatio = 0.095f,
@@ -3143,8 +3051,6 @@ class MainActivity : AppCompatActivity() {
         seekFeedbackHideRunnable = null
         playerSeekIndicator?.animate()?.cancel()
         stopSeekBarUpdates()
-        cancelSeekPreviewRequests()
-        framePreviewExecutor.shutdownNow()
         player?.release(); player = null
         super.onDestroy()
     }
