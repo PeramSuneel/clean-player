@@ -1085,6 +1085,7 @@ class MainActivity : AppCompatActivity() {
         items.getOrNull(index)?.let { opened ->
             getSharedPreferences("clean_player_new_videos", MODE_PRIVATE)
                 .edit().putBoolean("opened_" + Uri.encode(opened.uri.toString()), true).apply()
+            files.replaceAll { file -> if (file.uri == opened.uri) file.copy(isNew = false) else file }
         }
         originatingFolder = currentFolder
         originatingScrollY = folderScrollView?.scrollY ?: 0
