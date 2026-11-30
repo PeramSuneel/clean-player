@@ -621,6 +621,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         toolbar.addView(label("Clean Player", 24, text, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val sortButton = button("Sort", false)
+        sortButton.contentDescription = "Sort video folders"
+        toolbar.addView(sortButton, LinearLayout.LayoutParams(dp(58), dp(42)).apply { marginEnd = dp(7) })
+        sortButton.setOnClickListener { showSortMenu("__library__", files.toList()) }
         val viewButton = button(if (isGrid) "Grid" else "List", false)
         viewButton.contentDescription = "Switch grid or list view"
         toolbar.addView(viewButton, LinearLayout.LayoutParams(dp(56), dp(42)).apply { marginEnd = dp(7) })
@@ -662,7 +666,7 @@ class MainActivity : AppCompatActivity() {
         content.removeAllViews()
         val q = filter.trim().lowercase(Locale.getDefault())
         val visible = files.filter { q.isBlank() || it.name.lowercase(Locale.getDefault()).contains(q) || it.folder.lowercase(Locale.getDefault()).contains(q) }
-        val groups = visible.groupBy { it.folder.substringBefore('/') }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        val groups = sortFolderGroups(visible.groupBy { it.folder })
         content.addView(label("VIDEO FOLDERS", 12, muted, true))
         if (groups.isEmpty()) {
             val emptyTitle = if (files.isEmpty()) "Your library is waiting" else "No matching media"
@@ -684,9 +688,10 @@ class MainActivity : AppCompatActivity() {
                     val preview = folderThumbnail(items)
                     if (preview != null) card.addView(preview, LinearLayout.LayoutParams(-1, dp(94)))
                     else card.addView(mediaTypePlaceholder(), LinearLayout.LayoutParams(-1, dp(94)))
-                    card.addView(label(folder, 15, text, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    card.addView(label(folder.substringAfterLast('/'), 15, text, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    if (folderHasNewVideos(folder)) card.addView(newBadge())
                     card.addView(label("${items.size} videos", 12, muted, false).apply { gravity = Gravity.CENTER })
-                    card.setOnClickListener { showFolder(folder, items) }
+                    card.setOnClickListener { showFolder(folder, folderContents(folder)) }
                     val params = GridLayout.LayoutParams().apply { width = 0; columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f); setMargins(dp(4), dp(4), dp(4), dp(4)) }
                     grid.addView(card, params)
                 }
@@ -705,13 +710,39 @@ class MainActivity : AppCompatActivity() {
                     if (preview != null) row.addView(preview, LinearLayout.LayoutParams(dp(88), dp(66)).apply { marginEnd = dp(12) })
                     else row.addView(mediaTypePlaceholder(), LinearLayout.LayoutParams(dp(88), dp(66)))
                     val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                    details.addView(label(folder, 15, text, true))
+                    details.addView(label(folder.substringAfterLast('/'), 15, text, true))
+                    if (folderHasNewVideos(folder)) details.addView(newBadge())
                     details.addView(label("${items.size} videos", 12, muted, false))
                     row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-                    row.setOnClickListener { showFolder(folder, items) }
+                    row.setOnClickListener { showFolder(folder, folderContents(folder)) }
                     content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
                 }
             }
+        }
+    }
+
+    private fun folderHasNewVideos(folder: String): Boolean =
+        files.any { it.isNew && (it.folder == folder || it.folder.startsWith("$folder/")) }
+
+    private fun newBadge(): TextView = label("NEW", 10, 0xFF111111.toInt(), true).apply {
+        setPadding(dp(7), dp(3), dp(7), dp(3))
+        background = GradientDrawable().apply {
+            setColor(0xFFFFD54F.toInt())
+            cornerRadius = dp(8).toFloat()
+        }
+    }
+
+    private fun sortFolderGroups(groups: Map<String, List<MediaFile>>): List<Map.Entry<String, List<MediaFile>>> {
+        val choice = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
+            .getString("library_sort", selectedSort) ?: selectedSort
+        val entries = groups.entries.toList()
+        return when (choice) {
+            "Name – Z to A" -> entries.sortedByDescending { it.key.substringAfterLast('/').lowercase(Locale.ROOT) }
+            "Date – New to Old" -> entries.sortedByDescending { entry -> entry.value.maxOfOrNull { it.dateAdded } ?: 0L }
+            "Date – Old to New" -> entries.sortedBy { entry -> entry.value.minOfOrNull { it.dateAdded } ?: 0L }
+            "Size – Big to Small" -> entries.sortedByDescending { entry -> entry.value.sumOf { it.sizeBytes } }
+            "Size – Small to Big" -> entries.sortedBy { entry -> entry.value.sumOf { it.sizeBytes } }
+            else -> entries.sortedBy { it.key.substringAfterLast('/').lowercase(Locale.ROOT) }
         }
     }
 
@@ -785,8 +816,9 @@ class MainActivity : AppCompatActivity() {
         val directItems = items.filter { it.folder == folder }
         val sortedFolderItems = sortedItems(directItems, folder)
         val subfolderGroups = items.asSequence()
-            .filter { it.folder.startsWith("$folder/") && it.folder != folder }
-            .groupBy { it.folder.removePrefix("$folder/").substringBefore('/') }
+            .filter { it.folder.startsWith("$folder/") && it.folder.removePrefix("$folder/").isNotBlank() &&
+                !it.folder.removePrefix("$folder/").contains('/') }
+            .groupBy { it.folder.removePrefix("$folder/") }
             .toSortedMap(String.CASE_INSENSITIVE_ORDER)
         root.removeAllViews()
         root.setBackgroundColor(bg)
@@ -872,9 +904,11 @@ class MainActivity : AppCompatActivity() {
                     val preview = folderThumbnail(childItems)
                     if (preview != null) card.addView(preview, LinearLayout.LayoutParams(-1, dp(94)))
                     else card.addView(mediaTypePlaceholder(), LinearLayout.LayoutParams(-1, dp(94)))
+                    val childFolder = "$folder/$childName"
                     card.addView(label(childName, 15, text, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                    if (folderHasNewVideos(childFolder)) card.addView(newBadge())
                     card.addView(label("${childItems.size} videos", 12, muted, false).apply { gravity = Gravity.CENTER })
-                    card.setOnClickListener { showFolder("$folder/$childName", childItems) }
+                    card.setOnClickListener { showFolder(childFolder, folderContents(childFolder)) }
                     val params = GridLayout.LayoutParams().apply {
                         width = 0
                         columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
@@ -897,10 +931,12 @@ class MainActivity : AppCompatActivity() {
                     if (preview != null) row.addView(preview, LinearLayout.LayoutParams(dp(88), dp(66)).apply { marginEnd = dp(12) })
                     else row.addView(mediaTypePlaceholder(), LinearLayout.LayoutParams(dp(88), dp(66)))
                     val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                    val childFolder = "$folder/$childName"
                     details.addView(label(childName, 15, text, true))
+                    if (folderHasNewVideos(childFolder)) details.addView(newBadge())
                     details.addView(label("${childItems.size} videos", 12, muted, false))
                     row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-                    row.setOnClickListener { showFolder("$folder/$childName", childItems) }
+                    row.setOnClickListener { showFolder(childFolder, folderContents(childFolder)) }
                     content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
                 }
             }
