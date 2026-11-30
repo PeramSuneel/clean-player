@@ -463,6 +463,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         cancelLongPress2x()
+        saveCurrentFolderScrollPosition()
         saveCurrentPlaybackPosition()
         deviceOrientationListener?.disable()
         super.onStop()
@@ -569,6 +570,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHome(filter: String = "") {
+        saveCurrentFolderScrollPosition()
         saveCurrentPlaybackPosition()
         controlsHideRunnable?.let { mainHandler.removeCallbacks(it) }
         controlsHideRunnable = null
@@ -749,6 +751,14 @@ class MainActivity : AppCompatActivity() {
     private fun folderContents(folder: String): List<MediaFile> =
         files.filter { it.folder == folder || it.folder.startsWith("$folder/") }
 
+    private fun saveCurrentFolderScrollPosition() {
+        val folder = currentFolder ?: return
+        val scrollY = folderScrollView?.scrollY ?: return
+        folderScrollPositions[folder] = scrollY
+        getSharedPreferences("clean_player_browse_state", MODE_PRIVATE)
+            .edit().putInt("scroll_" + Uri.encode(folder), scrollY).apply()
+    }
+
     private fun returnToOriginatingFolder() {
         player?.pause()
         val folder = originatingFolder
@@ -761,11 +771,9 @@ class MainActivity : AppCompatActivity() {
         else showFolder(parent, folderContents(parent), folderScrollPositions[parent] ?: 0)
     }
 
-    private fun showFolder(folder: String, items: List<MediaFile>, restoreScrollY: Int = 0) {
+    private fun showFolder(folder: String, items: List<MediaFile>, restoreScrollY: Int? = null) {
         val previousFolder = currentFolder
-        if (previousFolder != null && previousFolder != folder) {
-            folderScrollPositions[previousFolder] = folderScrollView?.scrollY ?: 0
-        }
+        if (previousFolder != null && previousFolder != folder) saveCurrentFolderScrollPosition()
         currentFolder = folder
         val directItems = items.filter { it.folder == folder }
         val sortedFolderItems = sortedItems(directItems, folder)
@@ -831,7 +839,9 @@ class MainActivity : AppCompatActivity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         folderScrollView = scroll
-        if (restoreScrollY > 0) scroll.post { scroll.scrollTo(0, restoreScrollY) }
+        val savedScrollY = restoreScrollY ?: getSharedPreferences("clean_player_browse_state", MODE_PRIVATE)
+            .getInt("scroll_" + Uri.encode(folder), 0)
+        if (savedScrollY > 0) scroll.post { scroll.scrollTo(0, savedScrollY) }
 
         if (subfolderGroups.isEmpty() && sortedFolderItems.isEmpty()) {
             content.addView(glassEmptyState("This folder is empty", "There are no playable videos in this folder."),
@@ -1092,6 +1102,7 @@ class MainActivity : AppCompatActivity() {
         }
         originatingFolder = currentFolder
         originatingScrollY = folderScrollView?.scrollY ?: 0
+        saveCurrentFolderScrollPosition()
         val browseItems = currentFolder?.let { folderContents(it) } ?: files.toList()
         originatingItems = browseItems.map { if (it.id == items.getOrNull(index)?.id) it.copy(isNew = false) else it }
         mainHandler.removeCallbacks(playbackPositionSaveRunnable)
