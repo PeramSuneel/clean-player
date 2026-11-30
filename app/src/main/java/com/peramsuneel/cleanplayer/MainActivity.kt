@@ -551,11 +551,12 @@ class MainActivity : AppCompatActivity() {
                     val dateAdded = if (addedCol >= 0) c.getLong(addedCol) else 0L
                     val dateModified = if (modifiedCol >= 0) c.getLong(modifiedCol) else 0L
                     val sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
-                    val newKey = "new_" + id
+                    val stableMediaKey = Uri.encode(uri.toString())
+                    val newKey = "new_" + stableMediaKey
                     val wasSeen = newPrefs.contains(newKey)
                     val isNewVideo = baseline > 0L && dateAdded > baseline && !wasSeen
                     if (!wasSeen) newPrefs.edit().putBoolean(newKey, isNewVideo).apply()
-                    val openedKey = "opened_" + id
+                    val openedKey = "opened_" + stableMediaKey
                     val stillNew = newPrefs.getBoolean(newKey, false) && !newPrefs.getBoolean(openedKey, false)
                     files.add(MediaFile(
                         id, name, uri, displayFolder,
@@ -1083,7 +1084,7 @@ class MainActivity : AppCompatActivity() {
         saveCurrentPlaybackPosition()
         items.getOrNull(index)?.let { opened ->
             getSharedPreferences("clean_player_new_videos", MODE_PRIVATE)
-                .edit().putBoolean("opened_" + opened.id, true).apply()
+                .edit().putBoolean("opened_" + Uri.encode(opened.uri.toString()), true).apply()
         }
         originatingFolder = currentFolder
         originatingScrollY = folderScrollView?.scrollY ?: 0
