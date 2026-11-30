@@ -2378,9 +2378,7 @@ class MainActivity : AppCompatActivity() {
 
             // Use decoded source dimensions, including non-square pixels and
             // metadata rotation. FIT letterboxes without stretching or cropping.
-            var ratio = videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio / videoSize.height.toFloat()
-            if (videoSize.unappliedRotationDegrees % 180 != 0) ratio = 1f / ratio
-            if (ratio <= 0f || ratio.isNaN() || ratio.isInfinite()) return
+            val ratio = effectiveVideoAspectRatio(videoSize) ?: return
 
             val contentFrame = playerView?.findViewById<androidx.media3.ui.AspectRatioFrameLayout>(
                 androidx.media3.ui.R.id.exo_content_frame
@@ -2932,13 +2930,38 @@ class MainActivity : AppCompatActivity() {
         playerControls?.requestLayout()
     }
 
-    private fun applyVideoDefaultOrientation(videoSize: androidx.media3.common.VideoSize) {
-        if (!showingPlayer || videoSize.width <= 0 || videoSize.height <= 0) return
+    private fun effectiveVideoAspectRatio(videoSize: androidx.media3.common.VideoSize): Float? {
+        if (videoSize.width <= 0 || videoSize.height <= 0) return null
+        val pixelRatio = videoSize.pixelWidthHeightRatio.takeIf { it > 0f && it.isFinite() } ?: 1f
+        val sourceWidth = videoSize.width.toFloat() * pixelRatio
+        val sourceHeight = videoSize.height.toFloat()
+        val rotation = ((videoSize.unappliedRotationDegrees % 360) + 360) % 360
+        val ratio = if (rotation == 90 || rotation == 270) sourceHeight / sourceWidth
+            else sourceWidth / sourceHeight
+        return ratio.takeIf { it > 0f && it.isFinite() }
+    }
 
-        // Screen orientation follows the device sensor. Media3's video surface and FIT
-        // resize mode preserve the stream's intrinsic ratio and rotation metadata.
+    private fun applyVideoDefaultOrientation(videoSize: androidx.media3.common.VideoSize) {
+        if (!showingPlayer) return
+        val ratio = effectiveVideoAspectRatio(videoSize) ?: return
+        val uri = queue.getOrNull(currentIndex)?.uri ?: player?.currentMediaItem?.localConfiguration?.uri
+        val key = uri?.toString() ?: "default"
+        val selection = getSharedPreferences("clean_player_aspect_ratio", MODE_PRIVATE)
+            .getString(key, "Fit") ?: "Fit"
+
+        // Keep the activity sensor-rotatable. Explicitly size FIT/Original content from
+        // decoded dimensions, pixel aspect ratio and unapplied rotation metadata so the
+        // displayed video remains correct regardless of the phone's current orientation.
+        if (selection == "Fit") {
+            playerView?.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            playerView?.findViewById<androidx.media3.ui.AspectRatioFrameLayout>(
+                androidx.media3.ui.R.id.exo_content_frame
+            )?.setAspectRatio(ratio)
+        } else if (selection == "Original" && ASPECT_RATIO_V21_ENABLED) {
+            applyOriginalPixelScale()
+        }
         playerView?.requestLayout()
-        videoTransformView?.post { if (ASPECT_RATIO_V21_ENABLED && isOriginalAspectRatioSelected()) applyOriginalPixelScale() else applyVideoZoomTransform() }
+        videoTransformView?.post { if (selection == "Original" && ASPECT_RATIO_V21_ENABLED) applyOriginalPixelScale() else applyVideoZoomTransform() }
     }
 
     private fun playerOverlayButton(icon: Int): ImageButton = ImageButton(this).apply {
