@@ -63,6 +63,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
@@ -325,6 +326,7 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val framePreviewExecutor = Executors.newSingleThreadExecutor()
     private val framePreviewRequest = AtomicLong(0L)
+    private var framePreviewFuture: Future<*>? = null
     private val playbackPositionSaveRunnable = object : Runnable {
         override fun run() {
             if (showingPlayer) {
@@ -1032,7 +1034,8 @@ class MainActivity : AppCompatActivity() {
         val file = queue.getOrNull(activeIndex) ?: return
         val requestId = framePreviewRequest.incrementAndGet()
         try {
-            framePreviewExecutor.execute {
+            framePreviewFuture?.cancel(true)
+            framePreviewFuture = framePreviewExecutor.submit {
                 val retriever = MediaMetadataRetriever()
                 var frame: Bitmap? = null
                 try {
@@ -1550,6 +1553,7 @@ class MainActivity : AppCompatActivity() {
                     val exo = player
                     if (interacting) {
                         framePreviewRequest.incrementAndGet()
+                        framePreviewFuture?.cancel(true)
                         playerSeekBar?.setPreviewFrame(null)
                         controlsHideRunnable?.let { mainHandler.removeCallbacks(it) }
                         seekWasPlaying = exo?.playWhenReady == true
@@ -3067,6 +3071,7 @@ class MainActivity : AppCompatActivity() {
         playerSeekIndicator?.animate()?.cancel()
         stopSeekBarUpdates()
         framePreviewRequest.incrementAndGet()
+        framePreviewFuture?.cancel(true)
         playerSeekBar?.setPreviewFrame(null)
         framePreviewExecutor.shutdownNow()
         player?.release(); player = null
