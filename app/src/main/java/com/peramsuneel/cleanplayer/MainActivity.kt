@@ -236,6 +236,7 @@ private class PlayerSeekBar(
                 .coerceAtMost(durationMs)
         invalidate()
         if (LIVE_SCRUBBING_ENABLED && dragging) {
+            setPreviewFrame(null)
             try { onLiveSeek(targetMs) } catch (_: Exception) { }
         }
     }
