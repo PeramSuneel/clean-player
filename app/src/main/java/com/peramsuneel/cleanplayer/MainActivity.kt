@@ -1587,6 +1587,7 @@ class MainActivity : AppCompatActivity() {
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                         showPlayerControls()
                     } else {
+                        cancelSeekPreviewRequests()
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.EXACT)
                         if (seekWasPlaying) exo?.play()
                         seekWasPlaying = false
@@ -1814,6 +1815,7 @@ class MainActivity : AppCompatActivity() {
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
                         showPlayerControls()
                     } else {
+                        cancelSeekPreviewRequests()
                         if (LIVE_SCRUBBING_ENABLED) exo?.setSeekParameters(SeekParameters.EXACT)
                         if (seekWasPlaying) exo?.play()
                         seekWasPlaying = false
