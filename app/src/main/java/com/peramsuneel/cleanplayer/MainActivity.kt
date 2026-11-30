@@ -397,8 +397,7 @@ class MainActivity : AppCompatActivity() {
             val systemBrightness = try {
                 Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
             } catch (_: Exception) {
-                1
-            }
+                1            }
             systemBrightness.coerceIn(0, 255) / 255f
         }
         return (currentFraction * 100f).roundToInt().coerceIn(1, 100)
@@ -511,9 +510,9 @@ class MainActivity : AppCompatActivity() {
                     val newKey = "new_" + id
                     val wasSeen = newPrefs.contains(newKey)
                     val isNewVideo = baseline > 0L && dateAdded > baseline && !wasSeen
-                    if (!wasSeen) newPrefs.edit().putBoolean(newKey, true).apply()
+                    if (!wasSeen) newPrefs.edit().putBoolean(newKey, isNewVideo).apply()
                     val openedKey = "opened_" + id
-                    val stillNew = isNewVideo && !newPrefs.getBoolean(openedKey, false)
+                    val stillNew = newPrefs.getBoolean(newKey, false) && !newPrefs.getBoolean(openedKey, false)
                     files.add(MediaFile(
                         id, name, uri, displayFolder,
                         if (durCol >= 0) c.getLong(durCol) else 0L,
@@ -797,8 +796,7 @@ class MainActivity : AppCompatActivity() {
                 val params = GridLayout.LayoutParams().apply {
                     width = 0
                     columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f)
-                    setMargins(dp(4), dp(4), dp(4), dp(4))
-                }
+                    setMargins(dp(4), dp(4), dp(4), dp(4))                }
                 grid.addView(card, params)
             }
             content.addView(grid)
@@ -938,7 +936,7 @@ class MainActivity : AppCompatActivity() {
                 .edit().putBoolean("opened_" + opened.id, true).apply()
         }
         originatingFolder = currentFolder
-        originatingItems = items.toList()
+        originatingItems = items.map { if (it.id == items.getOrNull(index)?.id) it.copy(isNew = false) else it }
         mainHandler.removeCallbacks(playbackPositionSaveRunnable)
         queue.clear(); queue.addAll(items); currentIndex = index
         currentPlayerTitle = queue.getOrNull(index)?.name ?: "Now playing"
@@ -1197,8 +1195,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 buildNewPlayerUi(pv)
                 return
-            } catch (_: Exception) {
-                // The isolated v3 overlay must never interrupt playback; remove partial views and fall back.
+            } catch (_: Exception) {                // The isolated v3 overlay must never interrupt playback; remove partial views and fall back.
                 playerTopBar?.let { pv.removeView(it) }
                 playerControls?.let { pv.removeView(it) }
                 playerTopBar = null
@@ -1597,8 +1594,7 @@ class MainActivity : AppCompatActivity() {
 
     /**
      * V3 controls are isolated from the legacy controls and reuse the existing ExoPlayer,
-     * track menus, seeking callbacks, rotation and playback state.
-     */
+     * track menus, seeking callbacks, rotation and playback state.     */
     private fun buildNewPlayerUi(pv: PlayerView) {
         val seek = PlayerSeekBar(
             this,
@@ -1998,7 +1994,6 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Unable to change repeat mode", Toast.LENGTH_SHORT).show()
         }
     }
-
     private fun capturePlayerScreenshot() {
         if (!SCREENSHOT_ENABLED) return
         try {
@@ -2397,8 +2392,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
             playerOptionsOpen = false
             playerOptionsPopup = null
-            playerOptionsPopupAnchor = null
-        }
+            playerOptionsPopupAnchor = null        }
     }
 
     private fun positionPlayerPopup(
@@ -2797,8 +2791,7 @@ class MainActivity : AppCompatActivity() {
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         setPadding(dp(10), dp(10), dp(10), dp(10))
         background = LiquidGlass.playerIconButton(this@MainActivity)
-        minimumHeight = 0
-        minimumWidth = 0
+        minimumHeight = 0        minimumWidth = 0
         elevation = 0f
         stateListAnimator = null
     }
