@@ -300,10 +300,8 @@ class MainActivity : AppCompatActivity() {
     private var originatingItems: List<MediaFile> = emptyList()
     private val sortOptions = listOf(
         "Name – A to Z", "Name – Z to A",
-        "Date Added – Newest First", "Date Added – Oldest First",
-        "Date Modified – Newest First", "Date Modified – Oldest First",
-        "Duration – Shortest First", "Duration – Longest First",
-        "File Size – Smallest First", "File Size – Largest First"
+        "Date – New to Old", "Date – Old to New",
+        "Size – Big to Small", "Size – Small to Big"
     )
     private var selectedSort = "Name – A to Z"
 
@@ -423,6 +421,8 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("clean_player_preferences", MODE_PRIVATE)
         isDark = prefs.getBoolean("dark_theme", true)
         isGrid = prefs.getBoolean("grid_view", true)
+        selectedSort = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
+            .getString("library_sort", "Name – A to Z") ?: "Name – A to Z"
         applyPalette()
         window.statusBarColor = bg
         window.navigationBarColor = bg
@@ -721,14 +721,10 @@ class MainActivity : AppCompatActivity() {
         selectedSort = choice
         val comparator = when (choice) {
             "Name – Z to A" -> compareByDescending<MediaFile> { it.name.lowercase(Locale.ROOT) }
-            "Date Added – Newest First" -> compareByDescending<MediaFile> { it.dateAdded }
-            "Date Added – Oldest First" -> compareBy<MediaFile> { it.dateAdded }
-            "Date Modified – Newest First" -> compareByDescending<MediaFile> { it.dateModified }
-            "Date Modified – Oldest First" -> compareBy<MediaFile> { it.dateModified }
-            "Duration – Shortest First" -> compareBy<MediaFile> { it.duration }
-            "Duration – Longest First" -> compareByDescending<MediaFile> { it.duration }
-            "File Size – Smallest First" -> compareBy<MediaFile> { it.sizeBytes }
-            "File Size – Largest First" -> compareByDescending<MediaFile> { it.sizeBytes }
+            "Date – New to Old" -> compareByDescending<MediaFile> { it.dateAdded }
+            "Date – Old to New" -> compareBy<MediaFile> { it.dateAdded }
+            "Size – Big to Small" -> compareByDescending<MediaFile> { it.sizeBytes }
+            "Size – Small to Big" -> compareBy<MediaFile> { it.sizeBytes }
             else -> compareBy<MediaFile> { it.name.lowercase(Locale.ROOT) }
         }
         return items.sortedWith(comparator.thenBy { it.id })
@@ -745,8 +741,13 @@ class MainActivity : AppCompatActivity() {
         popup.setOnMenuItemClickListener { item ->
             val choice = sortOptions.getOrNull(item.itemId) ?: return@setOnMenuItemClickListener false
             selectedSort = choice
-            prefs.edit().putString(key, choice).apply()
-            showFolder(folder, folderContents(folder), folderScrollView?.scrollY ?: 0)
+            if (folder == "__library__") {
+                prefs.edit().putString("library_sort", choice).apply()
+                showHome(search.text.toString())
+            } else {
+                prefs.edit().putString(key, choice).apply()
+                showFolder(folder, folderContents(folder), folderScrollView?.scrollY ?: 0)
+            }
             true
         }
         popup.show()
