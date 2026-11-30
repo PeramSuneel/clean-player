@@ -294,6 +294,7 @@ class MainActivity : AppCompatActivity() {
     private var currentFolder: String? = null
     private var folderScrollView: ScrollView? = null
     private var originatingScrollY = 0
+    private val folderScrollPositions = mutableMapOf<String, Int>()
     private var originatingFolder: String? = null
     private var originatingItems: List<MediaFile> = emptyList()
     private val sortOptions = listOf(
@@ -747,13 +748,23 @@ class MainActivity : AppCompatActivity() {
     private fun folderContents(folder: String): List<MediaFile> =
         files.filter { it.folder == folder || it.folder.startsWith("$folder/") }
 
+    private fun returnToOriginatingFolder() {
+        player?.pause()
+        val folder = originatingFolder
+        if (folder != null) showFolder(folder, originatingItems, originatingScrollY) else showHome()
+    }
+
     private fun navigateBackFromFolder(folder: String) {
         val parent = folder.substringBeforeLast('/', "")
         if (parent.isBlank()) showHome()
-        else showFolder(parent, folderContents(parent))
+        else showFolder(parent, folderContents(parent), folderScrollPositions[parent] ?: 0)
     }
 
     private fun showFolder(folder: String, items: List<MediaFile>, restoreScrollY: Int = 0) {
+        val previousFolder = currentFolder
+        if (previousFolder != null && previousFolder != folder) {
+            folderScrollPositions[previousFolder] = folderScrollView?.scrollY ?: 0
+        }
         currentFolder = folder
         val directItems = items.filter { it.folder == folder }
         val sortedFolderItems = sortedItems(directItems, folder)
@@ -1790,7 +1801,7 @@ class MainActivity : AppCompatActivity() {
             this,
             currentPlayerTitle,
             seek,
-            onBack = { player?.pause(); showHome() },
+            onBack = { returnToOriginatingFolder() },
             onMute = { button ->
                 try {
                     val manager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -3027,10 +3038,7 @@ class MainActivity : AppCompatActivity() {
     override fun onBackPressed() {
         if (showingPlayer && playerControlsLocked) { Toast.makeText(this, "Locked", Toast.LENGTH_SHORT).show() }
         else if (showingPlayer) {
-            player?.pause()
-            val folder = originatingFolder
-            val items = originatingItems
-            if (folder != null) showFolder(folder, items, originatingScrollY) else showHome()
+            returnToOriginatingFolder()
         } else if (currentFolder != null) { navigateBackFromFolder(currentFolder!!) } else super.onBackPressed()
     }
 }
