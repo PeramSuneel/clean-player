@@ -748,8 +748,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun sortedItems(items: List<MediaFile>, folder: String): List<MediaFile> {
         val prefs = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
-        val libraryDefault = prefs.getString("library_sort", "Name – A to Z") ?: "Name – A to Z"
-        val choice = prefs.getString("folder_" + folder, libraryDefault) ?: libraryDefault
+        val librarySaved = prefs.getString("library_sort", "Name – A to Z") ?: "Name – A to Z"
+        val libraryDefault = librarySaved.takeIf { it in sortOptions } ?: "Name – A to Z"
+        val savedChoice = prefs.getString("folder_" + folder, libraryDefault) ?: libraryDefault
+        val choice = savedChoice.takeIf { it in sortOptions } ?: libraryDefault
+        if (savedChoice != choice) prefs.edit().putString("folder_" + folder, choice).apply()
         selectedSort = choice
         val comparator = when (choice) {
             "Name – Z to A" -> compareByDescending<MediaFile> { it.name.lowercase(Locale.ROOT) }
@@ -765,7 +768,8 @@ class MainActivity : AppCompatActivity() {
     private fun showSortMenu(folder: String, items: List<MediaFile>) {
         val prefs = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
         val key = if (folder == "__library__") "library_sort" else "folder_" + folder
-        val current = prefs.getString(key, selectedSort) ?: selectedSort
+        val savedCurrent = prefs.getString(key, selectedSort) ?: selectedSort
+        val current = savedCurrent.takeIf { it in sortOptions } ?: "Name – A to Z"
         val popup = PopupMenu(this, root.getChildAt(0))
         sortOptions.forEachIndexed { index, option ->
             popup.menu.add(0, index, index, (if (option == current) "✓ " else "") + option)
