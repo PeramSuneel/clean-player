@@ -1025,7 +1025,8 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < 29) return null
         return try {
             val bitmap: Bitmap = contentResolver.loadThumbnail(file.uri, Size(dp(220), dp(140)), null)
-            ImageView(this).apply {                setImageBitmap(bitmap)
+            ImageView(this).apply {
+                setImageBitmap(bitmap)
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = LiquidGlass.thumbnail(this@MainActivity, 16)
                 clipToOutline = true
@@ -1373,7 +1374,8 @@ class MainActivity : AppCompatActivity() {
             try {
                 buildNewPlayerUi(pv)
                 return
-            } catch (_: Exception) {                // The isolated v3 overlay must never interrupt playback; remove partial views and fall back.
+            } catch (_: Exception) {
+                // The isolated v3 overlay must never interrupt playback; remove partial views and fall back.
                 playerTopBar?.let { pv.removeView(it) }
                 playerControls?.let { pv.removeView(it) }
                 playerTopBar = null
@@ -1859,7 +1861,8 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) { }
             },
             onSpeed = { showPlaybackSpeedMenu(it); showPlayerControls() },
-            onFlip = {                try {
+            onFlip = {
+                try {
                     playerVideoFlipped = !playerVideoFlipped
                     videoTransformView?.scaleX = if (playerVideoFlipped) -1f else 1f
                     showPlayerControls(); scheduleControlsHide()
