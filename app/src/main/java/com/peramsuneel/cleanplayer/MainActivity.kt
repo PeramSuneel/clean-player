@@ -763,7 +763,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showSortMenu(folder: String, items: List<MediaFile>) {
         val prefs = getSharedPreferences("clean_player_sort", MODE_PRIVATE)
-        val key = "folder_" + folder
+        val key = if (folder == "__library__") "library_sort" else "folder_" + folder
         val current = prefs.getString(key, selectedSort) ?: selectedSort
         val popup = PopupMenu(this, root.getChildAt(0))
         sortOptions.forEachIndexed { index, option ->
@@ -805,7 +805,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun navigateBackFromFolder(folder: String) {
         val parent = folder.substringBeforeLast('/', "")
-        if (parent.isBlank()) showHome()
+        if (parent.isBlank() || files.none { it.folder == parent }) showHome()
         else showFolder(parent, folderContents(parent), folderScrollPositions[parent] ?: 0)
     }
 
