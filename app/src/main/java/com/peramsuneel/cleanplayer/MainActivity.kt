@@ -552,10 +552,10 @@ class MainActivity : AppCompatActivity() {
                     val dateAdded = if (addedCol >= 0) c.getLong(addedCol) else 0L
                     val dateModified = if (modifiedCol >= 0) c.getLong(modifiedCol) else 0L
                     val sizeBytes = if (sizeCol >= 0) c.getLong(sizeCol) else 0L
-                    val stableMediaKey = Uri.encode(uri.toString())
+                    val stableMediaKey = Uri.encode(uri.toString()) + "_" + dateAdded
                     val newKey = "new_" + stableMediaKey
                     val wasSeen = newPrefs.contains(newKey)
-                    val isNewVideo = baseline > 0L && dateAdded > baseline && !wasSeen
+                    val isNewVideo = baseline > 0L && dateAdded > 0L && dateAdded >= baseline && !wasSeen
                     if (!wasSeen) newPrefs.edit().putBoolean(newKey, isNewVideo).apply()
                     val openedKey = "opened_" + stableMediaKey
                     val stillNew = newPrefs.getBoolean(newKey, false) && !newPrefs.getBoolean(openedKey, false)
@@ -1095,7 +1095,7 @@ class MainActivity : AppCompatActivity() {
         saveCurrentPlaybackPosition()
         items.getOrNull(index)?.let { opened ->
             getSharedPreferences("clean_player_new_videos", MODE_PRIVATE)
-                .edit().putBoolean("opened_" + Uri.encode(opened.uri.toString()), true).apply()
+                .edit().putBoolean("opened_" + Uri.encode(opened.uri.toString()) + "_" + opened.dateAdded, true).apply()
             for (fileIndex in files.indices) {
                 if (files[fileIndex].uri == opened.uri) files[fileIndex] = files[fileIndex].copy(isNew = false)
             }
