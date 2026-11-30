@@ -445,7 +445,8 @@ class MainActivity : AppCompatActivity() {
             val systemBrightness = try {
                 Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
             } catch (_: Exception) {
-                1            }
+                1
+            }
             systemBrightness.coerceIn(0, 255) / 255f
         }
         return (currentFraction * 100f).roundToInt().coerceIn(1, 100)
