@@ -1033,11 +1033,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestSeekPreviewFrame(positionMs: Long) {
+        val requestId = framePreviewRequest.incrementAndGet()
+        framePreviewFuture?.cancel(true)
+        val now = SystemClock.elapsedRealtime()
+        if (lastLiveSeekAt != 0L && now - lastLiveSeekAt < 200L) return
+        lastLiveSeekAt = now
         val activeIndex = player?.currentMediaItemIndex?.takeIf { it >= 0 } ?: currentIndex
         val file = queue.getOrNull(activeIndex) ?: return
-        val requestId = framePreviewRequest.incrementAndGet()
         try {
-            framePreviewFuture?.cancel(true)
             framePreviewFuture = framePreviewExecutor.submit {
                 val retriever = MediaMetadataRetriever()
                 var frame: Bitmap? = null
@@ -1576,11 +1579,7 @@ class MainActivity : AppCompatActivity() {
                     val exo = player ?: return@PlayerSeekBar
                     val uri = exo.currentMediaItem?.localConfiguration?.uri
                     val online = uri?.scheme.equals("http", true) || uri?.scheme.equals("https", true)
-                    val now = SystemClock.elapsedRealtime()
-                    if (!online && now - lastLiveSeekAt >= 200L) {
-                        lastLiveSeekAt = now
-                        requestSeekPreviewFrame(target)
-                    }
+                    if (!online) requestSeekPreviewFrame(target)
                 } catch (_: Exception) { }
             }
         )
@@ -1807,11 +1806,7 @@ class MainActivity : AppCompatActivity() {
                     val exo = player ?: return@PlayerSeekBar
                     val uri = exo.currentMediaItem?.localConfiguration?.uri
                     val online = uri?.scheme.equals("http", true) || uri?.scheme.equals("https", true)
-                    val now = SystemClock.elapsedRealtime()
-                    if (!online && now - lastLiveSeekAt >= 200L) {
-                        lastLiveSeekAt = now
-                        requestSeekPreviewFrame(target)
-                    }
+                    if (!online) requestSeekPreviewFrame(target)
                 } catch (_: Exception) { }
             },
             leftInsetRatio = 0.095f,
