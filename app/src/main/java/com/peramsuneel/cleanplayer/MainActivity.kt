@@ -1154,7 +1154,6 @@ class MainActivity : AppCompatActivity() {
             }
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 applyVideoDefaultOrientation(videoSize)
-                if (ASPECT_RATIO_V21_ENABLED && isOriginalAspectRatioSelected()) applyOriginalPixelScale()
             }
         })
         showPlayer()
@@ -2971,11 +2970,12 @@ class MainActivity : AppCompatActivity() {
             playerView?.findViewById<androidx.media3.ui.AspectRatioFrameLayout>(
                 androidx.media3.ui.R.id.exo_content_frame
             )?.setAspectRatio(ratio)
-        } else if (selection == "Original" && ASPECT_RATIO_V21_ENABLED) {
-            applyOriginalPixelScale()
         }
         playerView?.requestLayout()
-        videoTransformView?.post { if (selection == "Original" && ASPECT_RATIO_V21_ENABLED) applyOriginalPixelScale() else applyVideoZoomTransform() }
+        videoTransformView?.post {
+            if (selection == "Original" && ASPECT_RATIO_V21_ENABLED) applyOriginalPixelScale()
+            else applyVideoZoomTransform()
+        }
     }
 
     private fun playerOverlayButton(icon: Int): ImageButton = ImageButton(this).apply {
